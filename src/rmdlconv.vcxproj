@@ -177,6 +177,7 @@
     <ClCompile Include="studio\model\rmdl_160.cpp" />
     <ClCompile Include="studio\model\rmdl_191.cpp" />
     <ClCompile Include="studio\model\rmdl_19s30_v17.cpp" />
+    <ClCompile Include="studio\model\rmdl_v17_s30.cpp" />
     <ClCompile Include="studio\model\rmdl_191_v17.cpp" />
     <ClCompile Include="studio\model\rmdl_122_v17.cpp" />
     <ClCompile Include="studio\model\rmdl_8_v17.cpp" />

@@ -11,7 +11,7 @@
 // - Bone structure uses FEATURE_FORCELINEARBONE (16-byte mstudiobonedata_t)
 // - Animation uses rseq v11 (vs v19.1's rseq v12.1)
 //
-// NOTE: Like v19.1, v16 uses direct byte offsets. FIX_OFFSET is identity.
+// NOTE: v16/v17 u16 offsets use the scaled encoding decoded by FIX_OFFSET.
 //
 
 #pragma once
@@ -19,7 +19,16 @@
 
 // Macro for offset conversion - v16 uses direct byte offsets
 #ifndef FIX_OFFSET
-#define FIX_OFFSET(x) (x)
+// A u16 offset's low bit is a x16 scale flag (reach ~1MB); wider fields are plain byte offsets.
+template <typename T>
+inline size_t FixOffsetR5(T v)
+{
+	if constexpr (sizeof(T) == 2)
+		return static_cast<size_t>(static_cast<uint16_t>(v) & 0xFFFE) << (4 * (static_cast<uint16_t>(v) & 1));
+	else
+		return static_cast<size_t>(v);
+}
+#define FIX_OFFSET(x) FixOffsetR5(x)
 #endif
 
 #pragma pack(push, 2)

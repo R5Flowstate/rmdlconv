@@ -406,6 +406,8 @@ const char* pszBatchHelpString = {
 	"  -v19    Model v19 (S19, rseq v12)\n"
   "  -v191   Model v19.1 (S19+, rseq v12.1)\n"
   "  -v19s30  Model v19-S30 (S30); default DEDI v10, add -targetversion 17 for S21 client\n"
+  "  -targetversion 20 (with -v17/-v8/-v49/-v53/-v122/-v19s30): S30 client mdl_ v20 + Kraken .vg\n"
+  "  -s21vglayout (with -targetversion 20): keep S21 blend bytes, for S21-recompiled skinning shaders\n"
   "\n"
 	"If output_folder is not specified, uses '<input_folder>_rmdlconv_out'\n"
 	"Internal folder structure is preserved.\n"
@@ -548,6 +550,33 @@ void BatchConvertModels(const std::string& sourceVersion, const std::string& inp
 		std::string outputFile = outputFilePath.string();
 
 		printf("[%d] Converting: %s\n", totalCount, relativePath.string().c_str());
+
+		// S30 CLIENT v20: the source's S21 client v17 build (temp), then the v20 writer.
+		if (targetVersion == 20)
+		{
+			try
+			{
+				std::string v17File = inputFile;
+				if (sourceVersion != "17")
+				{
+					std::filesystem::path tmp = outputPath / ".v20tmp" / relativePath;
+					tmp.replace_extension(".rmdl");
+					std::filesystem::create_directories(tmp.parent_path());
+					v17File = tmp.string();
+					if (sourceVersion == "12.2" || sourceVersion == "122") ConvertClientModel_122To17(inputFile, v17File);
+					else if (sourceVersion == "8") ConvertClientModel_8To17(inputFile, v17File);
+					else if (sourceVersion == "53") ConvertClientModel_53To17(inputFile, v17File);
+					else if (sourceVersion == "49" || sourceVersion == "p2" || sourceVersion == "portal2") ConvertClientModel_49To17(inputFile, v17File);
+					else if (sourceVersion == "19s30") ConvertClientModel_19S30To17(inputFile, v17File);
+					else throw std::runtime_error("no S21 client path for source version " + sourceVersion);
+				}
+				outputFilePath.replace_extension(".rmdl");
+				ConvertClientModel_17ToS30(v17File, outputFilePath.string());
+				successCount++;
+			}
+			catch (const std::exception& e) { printf("  ERROR: %s\n", e.what()); failCount++; }
+			continue;
+		}
 
 		// S10 v12.2 -> S21 CLIENT v17 batch (VG rev4 + v17 rmdl + phy). `-v122` defaults to the
 		// DEDI v10 path below; `-v122 -targetversion 17` routes here. One shared implementation.
@@ -906,6 +935,7 @@ int main(int argc, char** argv)
 			printf("[DEBUG] Calling BatchConvertModels with version '%s'\n", batchVersionValues[i]);
 			fflush(stdout);
 
+			SetS30KeepS21VertexLayout(cmdline.HasParam("-s21vglayout"));
 			const int batchTarget = cmdline.HasParam("-targetversion")
 					? atoi(cmdline.GetParamValue("-targetversion")) : 0;
 				BatchConvertModels(batchVersionValues[i], inputFolder, outputFolder, batchTarget);

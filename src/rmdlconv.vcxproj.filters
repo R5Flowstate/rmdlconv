@@ -51,6 +51,9 @@
     <ClCompile Include="studio\model\rmdl_19s30_v17.cpp">
       <Filter>studio\model</Filter>
     </ClCompile>
+    <ClCompile Include="studio\model\rmdl_v17_s30.cpp">
+      <Filter>studio\model</Filter>
+    </ClCompile>
     <ClCompile Include="core\math\color32.cpp">
       <Filter>core\math</Filter>
     </ClCompile>

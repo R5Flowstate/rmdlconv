@@ -237,6 +237,14 @@ private:
 	uint16_t HRaw(int voff) const { return RU16(SOff(static_cast<size_t>(voff))); }
 	size_t HDec(int voff) const { return DecOff(HRaw(voff)); }
 
+	// Field-relative; the table can sit past alignment padding after the group headers.
+	size_t BoneStateStart() const
+	{
+		if (HRaw(176))
+			return 176 + HDec(176);
+		return 196 + HDec(180) + static_cast<size_t>(HRaw(182)) * 16;
+	}
+
 	void Warn(const std::string& w) { m_warn.push_back(w); }
 
 	// ---- parse ----
@@ -274,7 +282,7 @@ private:
 		if (kind == "groups") return s + static_cast<size_t>(HRaw(182)) * 16;
 		if (kind == "bonestate") return s + static_cast<size_t>(HRaw(178)) * 2;
 		if (kind == "followers") return s + static_cast<size_t>(HRaw(210)) * 2;
-		if (kind == "srcbones") return s + static_cast<size_t>(HRaw(196)) * 104;
+		if (kind == "srcbones") return s + static_cast<size_t>(HRaw(196)) * 100;
 		if (kind == "procmap") return s + static_cast<size_t>(nb);
 		if (kind == "uipanels") return s + static_cast<size_t>(HRaw(158)) * 16;
 		if (kind == "aii")
@@ -386,7 +394,7 @@ private:
 		if (HRaw(182))
 			add(196 + HDec(180), "groups");
 		if (HRaw(178))
-			add(196 + HDec(180) + static_cast<size_t>(HRaw(182)) * 16, "bonestate");
+			add(BoneStateStart(), "bonestate");
 		if (HRaw(210))
 			add(HDec(212), "followers");
 		if (HRaw(196))
@@ -932,7 +940,7 @@ private:
 				continue;
 			}
 			uint16_t enc = 0;
-			if (!EncOff(static_cast<size_t>(nt), enc))
+			if (!EncOff(static_cast<size_t>(nt), enc) && !RelocateForRef(out, tgt, 0, enc))
 			{
 				Warn("hdr field@" + std::to_string(voff) + " target unencodable, raw kept");
 				WrU16(out, static_cast<size_t>(voff), v);
@@ -953,12 +961,7 @@ private:
 			}
 			if (voff == 176)
 			{
-				// Field-relative exact value, recomputed from structure.
-				Need(SOff(180), 2);
-				uint16_t goffRaw;
-				memcpy(&goffRaw, m_in + SOff(180), 2);
-				const size_t go = 196 + DecOff(goffRaw)
-					+ static_cast<size_t>(HRaw(182)) * 16;
+				const size_t go = BoneStateStart();
 				auto it = m_new.find(go);
 				if (it != m_new.end() && it->second >= 0)
 				{
@@ -966,7 +969,10 @@ private:
 					if (EncOff(static_cast<size_t>(it->second) - 176, enc))
 						WrU16(out, 176, enc);
 					else
+					{
+						Warn("bonestate offset unencodable");
 						WrU16(out, 176, 0);
+					}
 				}
 				else
 				{
@@ -1002,6 +1008,28 @@ private:
 		memcpy(&out[0], &flags, 4);
 	}
 
+	// A u16 offset reaches past 64K only as a 32-byte aligned scaled value, so a
+	// far string the layout left unaligned gets a copy at an aligned tail slot.
+	// Strings are the only targets emitted verbatim from the source.
+	bool RelocateForRef(std::vector<char>& out, size_t tgt, size_t base, uint16_t& enc)
+	{
+		size_t n = 0;
+		while (tgt + n < m_size && m_in[tgt + n] != 0 && n < 0x10000)
+		{
+			const unsigned char c = static_cast<unsigned char>(m_in[tgt + n]);
+			if ((c < 32 && c != '\t' && c != '\n' && c != '\r') || c >= 127)
+				return false;
+			n++;
+		}
+		if (tgt + n >= m_size || m_in[tgt + n] != 0 || out.size() < base)
+			return false;
+		while ((out.size() - base) & 0x1F)
+			out.push_back(0);
+		const size_t at = out.size();
+		out.insert(out.end(), m_in + tgt, m_in + tgt + n + 1);
+		return EncOff(at - base, enc);
+	}
+
 	void PatchStructs(std::vector<char>& out, const std::vector<StructRef>& refs)
 	{
 		for (const StructRef& r : refs)
@@ -1015,9 +1043,9 @@ private:
 			if (r.base == 0)
 			{
 				uint16_t enc = 0;
-				if (!EncOff(static_cast<size_t>(nt), enc))
+				if (!EncOff(static_cast<size_t>(nt), enc) && !RelocateForRef(out, r.tgt, 0, enc))
 				{
-					Warn("struct hdr-ref unencodable");
+					Warn("struct hdr-ref unencodable tgt=" + std::to_string(r.tgt) + " nt=" + std::to_string(nt));
 					continue;
 				}
 				WrU16(out, r.ns + r.fo, enc);
@@ -1025,15 +1053,25 @@ private:
 			else
 			{
 				const long long v = nt - static_cast<long long>(r.basePos);
-				if (v < 0 || (r.sz == 2 && v > 0xFFFF))
+				if (v < 0)
 				{
 					Warn("struct ref target bad, kept");
 					continue;
 				}
 				if (r.sz == 2)
-					WrU16(out, r.ns + r.fo, static_cast<uint16_t>(v));
+				{
+					uint16_t enc = 0;
+					if (!EncOff(static_cast<size_t>(v), enc) && !RelocateForRef(out, r.tgt, r.basePos, enc))
+					{
+						Warn("struct ref target bad, kept tgt=" + std::to_string(r.tgt) + " v=" + std::to_string(v));
+						continue;
+					}
+					WrU16(out, r.ns + r.fo, enc);
+				}
 				else
+				{
 					WrI32(out, r.ns + r.fo, static_cast<int32_t>(v));
+				}
 			}
 		}
 	}
@@ -1200,6 +1238,7 @@ private:
 			{
 				if (nb > 1)
 				{
+					PadForHdrRef(out, 0);
 					m_new[s] = static_cast<long long>(out.size());
 					const size_t sizes[6] = { 4ull * nb, 2ull * nb, 12ull * nb,
 						16ull * nb, 12ull * nb, 48ull * nb };

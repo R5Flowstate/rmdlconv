@@ -132,6 +132,15 @@ void ConvertClientModel_19S30To17(const std::string& inputFile, const std::strin
 void ConvertClientModel_19S30ToDedi(const std::string& inputFile, const std::string& outputFile,
 	const std::string& tempDir, const std::string& relPath);
 
+// Keep the v17 blend bytes (inline third bone, 8-bit indices, no 0x4000) for bodies drawn by S21-recompiled
+// skinning shaders, which read BLENDINDICES raw; retail S30 ships that layout for bodies built that way.
+void SetS30KeepS21VertexLayout(bool keep);
+// S21 client v17 -> S30 client mdl_ v20 (body + per-group Kraken VG). pRawVG may be null.
+bool ConvertRMDL17ToS30(const char* pIn, size_t inSize, const std::vector<char>* pRawVG,
+	std::vector<char>& outBody, std::vector<char>& outVG, std::string& err);
+// .rmdl + sibling .vg/.vg_static/.phy.
+void ConvertClientModel_17ToS30(const std::string& inputFile, const std::string& outputFile);
+
 // compact downgrade: mdl_ v19.1 -> v17 (S21 client). Keeps the
 // v19.1 on-disk shape; only shrinks seqdesc 116B->112B and animdesc 48B->40B.
 void ConvertRMDL191To17(char* pMDL, const size_t fileSize, const std::string& pathIn, const std::string& pathOut);

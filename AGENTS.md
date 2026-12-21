@@ -2,7 +2,7 @@
 
 Human overview: `README.md`.
 
-Emits **S21 client v17** and **S3 v10 / v54**.
+Emits **S21 client v17**, **S30 client v20** and **S3 v10 / v54**.
 
 ## Build
 
@@ -17,6 +17,8 @@ Folder flags take a **directory**. `-convertmodel` takes one file.
 | flag | path |
 |------|------|
 | `-targetversion 17` | S21 client (mdl_ v17, 228B hdr, rev4 VG) |
+| `-targetversion 20` | S30 client (mdl_ v20 + Kraken `.vg`) from `-v17` / `-v8` / `-v49` / `-v53` / `-v122` / `-v19s30` source (temp v17 first) |
+| `-s21vglayout` | with `-targetversion 20`: keep S21 blend bytes (S21-recompiled skinning shaders) |
 | `-targetversion 54` or `10` | S3 dedi (IDST v54 / rmdl v10) |
 | `-v17 <src> <out>` | batch S21 **source** (v160/v17) → dedi v10 + phy + collision |
 | `-v122 <src> <out>` | batch v12.2 source → **dedi v10** unless you add `-targetversion 17` |
@@ -80,3 +82,13 @@ Derived as `numbones > 1 && !STATIC_PROP`. Do not copy the stock lighting bits.
   copy of a `common.rpak` rig.
 - Ship client VG layout that is not per-LOD interleaved with
   `meshIndex == 0` per LOD. Wrong layout heap-corrupts on streamed load.
+
+## Output contract (client v20)
+
+Header: v17 228 B + 16 B at offset 180 (u16[8] bone-state counts per LOD).
+Bone records 16 B + the 8-array linear block (flags, parent, pos, quat, rot,
+pose-to-bone, qalignment, scale). Bone table and bone states are u16. seqdesc
+116 B, animdesc 48 B; no embedded animation (bind pose; sequences with
+events, layers, locks, modifiers or ik are refused). Vertex groups are Oodle
+Kraken (compression 3), 16-byte aligned in one stored blob; `.vg` and
+`.vg_static` carry the same blob.
