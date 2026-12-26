@@ -530,9 +530,9 @@ void CVertexHardwareDataFile_V1::FillFromDiskFiles(r5::v8::studiohdr_t* pHdr, Op
 
 					// current vertex offset into vvd
 					int meshVertCount = pMdlMesh->vertexloddata.numLODVertexes[lodIdx];
-					if (meshVertCount == 0)
+					// Zero is real when the mesh drops out at this LOD; the table is unset only when LOD 0 is zero too.
+					if (meshVertCount == 0 && pMdlMesh->vertexloddata.numLODVertexes[0] == 0)
 					{
-						// Fallback: use numvertices if numLODVertexes is not set
 						meshVertCount = pMdlMesh->numvertices;
 						printf("  [VG] WARNING: Mesh %d has numLODVertexes[%d]=0, using numvertices=%d\n",
 							meshIdx, lodIdx, meshVertCount);

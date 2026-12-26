@@ -42,20 +42,41 @@ inline void Align(OutBuf& o, size_t a)
 	while (o.cur % a) o.cur++;
 }
 
+// Inverse of FIX_OFFSET: raw below 64 KB, value >> 4 with bit 0 set above it, which needs 32-byte alignment.
+inline uint16_t PackOffset(size_t offset)
+{
+	if (offset < 0x10000)
+	{
+		if (offset & 1)
+			printf("[v17/8]   WARNING: odd packed offset 0x%zX decodes shifted.\n", offset);
+		return static_cast<uint16_t>(offset);
+	}
+	if ((offset & 31) || (offset >> 4) > 0xFFFF)
+		throw std::runtime_error("header offset " + std::to_string(offset) + " cannot be packed into 16 bits");
+	return static_cast<uint16_t>((offset >> 4) | 1);
+}
+
+inline void AlignPackable(OutBuf& o, size_t a)
+{
+	Align(o, a);
+	if (o.cur >= 0x10000)
+		Align(o, 32);
+}
+
 inline void SetHdrOff(OutBuf& o, size_t fieldAbs, size_t targetAbs)
 {
-	*reinterpret_cast<uint16_t*>(o.base + fieldAbs) = static_cast<uint16_t>(targetAbs);
+	*reinterpret_cast<uint16_t*>(o.base + fieldAbs) = PackOffset(targetAbs);
 }
 
 inline void SetHdrOffFieldRel(OutBuf& o, size_t fieldAbs, size_t targetAbs)
 {
-	*reinterpret_cast<uint16_t*>(o.base + fieldAbs) = static_cast<uint16_t>(targetAbs - fieldAbs);
+	*reinterpret_cast<uint16_t*>(o.base + fieldAbs) = PackOffset(targetAbs - fieldAbs);
 }
 
 inline void SetSubOff(OutBuf& o, size_t structBase, size_t fieldAbs, size_t targetAbs)
 {
 	*reinterpret_cast<uint16_t*>(o.base + fieldAbs) =
-		static_cast<uint16_t>(targetAbs - structBase);
+		PackOffset(targetAbs - structBase);
 }
 
 inline void WriteU16(char* p, size_t off, uint16_t v) { *reinterpret_cast<uint16_t*>(p + off) = v; }
@@ -1024,9 +1045,11 @@ void ConvertRMDL8To17(char* pMDL, const size_t fileSize, const std::string& path
 			o.cur += sizeof(r5::v8::mstudiojigglebone_t);
 		}
 
+		AlignPackable(o, 2);
 		SetHdrOff(o, offsetof(r5::v170::studiohdr_t, procBoneOffset), o.cur);
 		memcpy(o.base + o.cur, pMDL + oldHdr->procBoneTableOffset, static_cast<size_t>(oldHdr->procBoneCount));
 		o.cur += static_cast<size_t>(oldHdr->procBoneCount);
+		AlignPackable(o, 2);
 		SetHdrOff(o, offsetof(r5::v170::studiohdr_t, linearProcBoneOffset), o.cur);
 		memcpy(o.base + o.cur, pMDL + oldHdr->linearProcBoneOffset, static_cast<size_t>(numbones));
 		o.cur += static_cast<size_t>(numbones);
@@ -1047,7 +1070,7 @@ void ConvertRMDL8To17(char* pMDL, const size_t fileSize, const std::string& path
 			lbBones = 0xFFFF;
 		}
 
-		Align(o, 16);
+		AlignPackable(o, 16);
 		const size_t lbAbs = o.cur;
 		SetHdrOff(o, offsetof(r5::v170::studiohdr_t, linearboneindex), lbAbs);
 
@@ -1138,7 +1161,7 @@ void ConvertRMDL8To17(char* pMDL, const size_t fileSize, const std::string& path
 	// 16) collision / bvh (expand v8 32B headers -> v120 40B if needed)
 	if (oldHdr->bvhOffset > 0 && static_cast<size_t>(oldHdr->bvhOffset) < fileSize)
 	{
-		Align(o, 16);
+		AlignPackable(o, 16);
 		const size_t bvhAbs = o.cur;
 
 		size_t blobEnd = fileSize;
